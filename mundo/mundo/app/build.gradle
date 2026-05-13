@@ -108,6 +108,7 @@ android {
 }
 
 dependencies {
+    implementation project(':vbox-sdk')
     implementation fileTree(dir: "libs", includes: ["*.aar"])
   //  implementation project(':BlackBoxCore')
 implementation 'com.github.tiann:FreeReflection:3.2.2'

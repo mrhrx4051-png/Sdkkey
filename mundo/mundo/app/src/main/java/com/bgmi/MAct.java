@@ -1,8 +1,6 @@
 package com.bgmi;
 
-import android.content.Intent;
 import android.graphics.Color;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -12,9 +10,8 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.bgmi.utils.AppManager;
-import com.mundo.BlackBoxCore;
-import com.mundo.entity.pm.InstallResult;
+import top.niunaijun.blackbox.BlackBoxCore;
+import top.niunaijun.blackbox.entity.pm.InstallResult;
 
 import org.lsposed.lsparanoid.Obfuscate;
 
@@ -24,13 +21,14 @@ import java.io.FileOutputStream;
 import java.nio.channels.FileChannel;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Obfuscate
 public class MAct extends AppCompatActivity {
     static {
         try {
-            System.loadLibrary("zenin");
+            System.loadLibrary("akshit");
         } catch (UnsatisfiedLinkError ignored) {}
     }
 
@@ -54,18 +52,27 @@ public class MAct extends AppCompatActivity {
     }
 
     private void handleStart() {
-        if (BlackBoxCore.get() == null) return;
-
-        if (!BlackBoxCore.get().isInstalled(PKG_BGMI, USER_ID)) {
-            Toast.makeText(this, "Installing BGMI...", Toast.LENGTH_SHORT).show();
-            InstallResult res = BlackBoxCore.get().installPackageAsUser(PKG_BGMI, USER_ID);
-            if (res.success) {
-                forceAutoCopyObb();
-            } else {
-                Toast.makeText(this, "Install Failed: " + res.msg, Toast.LENGTH_SHORT).show();
+        try {
+            BlackBoxCore core = BlackBoxCore.get();
+            if (core == null) {
+                Toast.makeText(this, "Loader service is not ready", Toast.LENGTH_SHORT).show();
+                return;
             }
-        } else {
-            forceAutoCopyObb();
+
+            if (!core.isInstalled(PKG_BGMI, USER_ID)) {
+                Toast.makeText(this, "Installing BGMI...", Toast.LENGTH_SHORT).show();
+                InstallResult res = core.installPackageAsUser(PKG_BGMI, USER_ID);
+                if (res != null && res.success) {
+                    forceAutoCopyObb();
+                } else {
+                    String message = res != null && res.msg != null ? res.msg : "Unknown error";
+                    Toast.makeText(this, "Install Failed: " + message, Toast.LENGTH_SHORT).show();
+                }
+            } else {
+                forceAutoCopyObb();
+            }
+        } catch (Exception exception) {
+            Toast.makeText(this, "Start Failed: " + exception.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -79,7 +86,10 @@ public class MAct extends AppCompatActivity {
         // DESTINATION: Your specific custom folder path
         File destFolder = new File(internalRoot + "/Sdcard/Android/obb/" + PKG_BGMI);
 
-        if (!destFolder.exists()) destFolder.mkdirs();
+        if (!destFolder.exists() && !destFolder.mkdirs()) {
+            Toast.makeText(this, "Unable to create OBB folder", Toast.LENGTH_LONG).show();
+            return;
+        }
 
         // Check if OBB is already there
         File[] existingFiles = destFolder.listFiles((dir, name) -> name.endsWith(".obb"));
@@ -140,7 +150,10 @@ public class MAct extends AppCompatActivity {
 
     private void launchGame() {
         try {
-            BlackBoxCore.get().launchApk(PKG_BGMI, USER_ID);
+            BlackBoxCore core = BlackBoxCore.get();
+            if (core == null || !core.launchApk(PKG_BGMI, USER_ID)) {
+                Toast.makeText(this, "Launch Failed", Toast.LENGTH_SHORT).show();
+            }
         } catch (Exception e) {
             Toast.makeText(this, "Launch Failed", Toast.LENGTH_SHORT).show();
         }
@@ -160,13 +173,16 @@ public class MAct extends AppCompatActivity {
             public void run() {
                 try {
                     SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-                    Date expiry = sdf.parse(exdate());
+                    Date expiry = sdf.parse(getExpiryDate());
+                    if (expiry == null) {
+                        return;
+                    }
                     long diff = expiry.getTime() - System.currentTimeMillis();
                     if (diff > 0) {
-                        ((TextView) findViewById(R.id.tvD)).setText(String.format("%03d", diff / 86400000));
-                        ((TextView) findViewById(R.id.tvH)).setText(String.format("%02d", (diff / 3600000) % 24));
-                        ((TextView) findViewById(R.id.tvM)).setText(String.format("%02d", (diff / 60000) % 60));
-                        ((TextView) findViewById(R.id.tvS)).setText(String.format("%02d", (diff / 1000) % 60));
+                        ((TextView) findViewById(R.id.tvD)).setText(String.format(Locale.US, "%03d", diff / 86400000));
+                        ((TextView) findViewById(R.id.tvH)).setText(String.format(Locale.US, "%02d", (diff / 3600000) % 24));
+                        ((TextView) findViewById(R.id.tvM)).setText(String.format(Locale.US, "%02d", (diff / 60000) % 60));
+                        ((TextView) findViewById(R.id.tvS)).setText(String.format(Locale.US, "%02d", (diff / 1000) % 60));
                         timerHandler.postDelayed(this, 1000);
                     } else {
                         Toast.makeText(MAct.this, "Expired", Toast.LENGTH_SHORT).show();
@@ -175,5 +191,16 @@ public class MAct extends AppCompatActivity {
                 } catch (Exception ignored) {}
             }
         });
+    }
+
+    private String getExpiryDate() {
+        try {
+            String expiry = exdate();
+            if (expiry != null && !expiry.trim().isEmpty() && !"NULL".equalsIgnoreCase(expiry.trim())) {
+                return expiry.trim();
+            }
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+        return "2099-12-31 23:59:59";
     }
 }
