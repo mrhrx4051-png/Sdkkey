@@ -99,8 +99,13 @@ public class LogAct extends AppCompatActivity {
         textUsername.setText(prefs.getSt(USER, ""));
 
         getKey.setOnClickListener(v -> {
+            String keyUrl = safeGetKeyUrl();
+            if (keyUrl == null || keyUrl.trim().isEmpty()) {
+                Toast.makeText(this, "Key URL unavailable", Toast.LENGTH_SHORT).show();
+                return;
+            }
             Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setData(Uri.parse(GetKey()));
+            intent.setData(Uri.parse(keyUrl));
             startActivity(intent);
         });
 
@@ -119,7 +124,8 @@ public class LogAct extends AppCompatActivity {
             if (clipboard != null && clipboard.hasPrimaryClip()) {
                 ClipData clip = clipboard.getPrimaryClip();
                 if (clip != null && clip.getItemCount() > 0) {
-                    String pasted = clip.getItemAt(0).getText().toString();
+                    CharSequence pastedText = clip.getItemAt(0).getText();
+                    String pasted = pastedText != null ? pastedText.toString() : "";
                     if (pasted.length() > 5) {
                         textUsername.setText(pasted);
                     } else {
@@ -199,7 +205,7 @@ public class LogAct extends AppCompatActivity {
         });
 
         new Thread(() -> {
-            String result = Check(m_Context, userKey); 
+            String result = safeCheck(m_Context, userKey);
             if ("OK".equals(result)) {
                 loginHandler.sendEmptyMessage(0);
             } else {
@@ -247,7 +253,7 @@ public class LogAct extends AppCompatActivity {
         }));
 
         try {
-            task.execute(Downtwo.Link());
+            task.execute();
         } catch (Exception e) {
             // Fallback if the download task crashes
             Intent i = new Intent(m_Context, MAct.class);
@@ -287,6 +293,22 @@ public class LogAct extends AppCompatActivity {
     private void dismissLoadingDialog() {
         if (loadingDialog != null && loadingDialog.isShowing()) {
             loadingDialog.dismiss();
+        }
+    }
+
+    private String safeGetKeyUrl() {
+        try {
+            return GetKey();
+        } catch (UnsatisfiedLinkError error) {
+            return "https://t.me/";
+        }
+    }
+
+    private static String safeCheck(Context context, String userKey) {
+        try {
+            return Check(context, userKey);
+        } catch (UnsatisfiedLinkError error) {
+            return "Native login library is unavailable";
         }
     }
 

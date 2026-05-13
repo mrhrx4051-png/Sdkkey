@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Scanner;
+import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -80,7 +81,7 @@ public class Downtwo extends AsyncTask<String, Integer, String> {
             deleteExistingFiles(context.getFilesDir());
 
             // 4. Download and Extract
-            String err = downloadAndExtract(Link());
+            String err = downloadAndExtract(getDownloadLink());
             if (err != null) {
                 Log.e(TAG, "Download failed: " + err + ". Proceeding anyway.");
                 return null; 
@@ -124,6 +125,9 @@ public class Downtwo extends AsyncTask<String, Integer, String> {
     private String downloadAndExtract(String urlString) {
         HttpURLConnection con = null;
         try {
+            if (urlString == null || urlString.trim().isEmpty()) {
+                return "Download URL is empty";
+            }
             URL url = new URL(urlString);
             con = (HttpURLConnection) url.openConnection();
             con.setConnectTimeout(10000);
@@ -136,27 +140,26 @@ public class Downtwo extends AsyncTask<String, Integer, String> {
             int total = con.getContentLength();
             int done = 0;
 
-            InputStream in = con.getInputStream();
             File zipFile = new File(context.getFilesDir(), ZIP_NAME);
-            FileOutputStream out = new FileOutputStream(zipFile);
-
             byte[] buf = new byte[8192];
             int len;
 
-            while ((len = in.read(buf)) != -1) {
-                out.write(buf, 0, len);
-                done += len;
-                if (total > 0 && progressListener != null) {
-                    progressListener.onProgress((int) ((done * 100L) / total));
+            try (InputStream in = con.getInputStream();
+                 FileOutputStream out = new FileOutputStream(zipFile)) {
+                while ((len = in.read(buf)) != -1) {
+                    out.write(buf, 0, len);
+                    done += len;
+                    if (total > 0 && progressListener != null) {
+                        progressListener.onProgress((int) ((done * 100L) / total));
+                    }
                 }
             }
 
-            out.close();
-            in.close();
-
             // FIXED: Create 'loader' sub-directory and extract there
             File targetDir = new File(context.getFilesDir(), "loader");
-            if (!targetDir.exists()) targetDir.mkdirs();
+            if (!targetDir.exists() && !targetDir.mkdirs()) {
+                return "Unable to create loader directory";
+            }
 
             unzip(zipFile, targetDir);
             zipFile.delete();
@@ -177,29 +180,38 @@ public class Downtwo extends AsyncTask<String, Integer, String> {
     }
 
     private void unzip(File zipFile, File targetDir) throws Exception {
-        ZipInputStream zis = new ZipInputStream(new FileInputStream(zipFile));
-        ZipEntry entry;
+        String targetPath = targetDir.getCanonicalPath() + File.separator;
         byte[] buffer = new byte[8192];
 
-        while ((entry = zis.getNextEntry()) != null) {
-            File outFile = new File(targetDir, entry.getName());
-
-            if (entry.isDirectory()) {
-                outFile.mkdirs();
-            } else {
-                File parent = outFile.getParentFile();
-                if (parent != null) parent.mkdirs();
-
-                FileOutputStream fos = new FileOutputStream(outFile);
-                int count;
-                while ((count = zis.read(buffer)) != -1) {
-                    fos.write(buffer, 0, count);
+        try (ZipInputStream zis = new ZipInputStream(new FileInputStream(zipFile))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                File outFile = new File(targetDir, entry.getName());
+                String outPath = outFile.getCanonicalPath();
+                if (!outPath.startsWith(targetPath)) {
+                    throw new SecurityException(String.format(Locale.US, "Blocked unsafe zip entry: %s", entry.getName()));
                 }
-                fos.close();
+
+                if (entry.isDirectory()) {
+                    if (!outFile.exists() && !outFile.mkdirs()) {
+                        throw new IllegalStateException("Unable to create directory: " + outFile.getAbsolutePath());
+                    }
+                } else {
+                    File parent = outFile.getParentFile();
+                    if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                        throw new IllegalStateException("Unable to create directory: " + parent.getAbsolutePath());
+                    }
+
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        int count;
+                        while ((count = zis.read(buffer)) != -1) {
+                            fos.write(buffer, 0, count);
+                        }
+                    }
+                }
+                zis.closeEntry();
             }
-            zis.closeEntry();
         }
-        zis.close();
     }
 
     private File findLib(File dir, String name) {
@@ -219,10 +231,30 @@ public class Downtwo extends AsyncTask<String, Integer, String> {
         return null;
     }
 
+    private String getDownloadLink() {
+        try {
+            return Link();
+        } catch (UnsatisfiedLinkError error) {
+            return null;
+        }
+    }
+
+    private String getVersionLink() {
+        try {
+            return Version();
+        } catch (UnsatisfiedLinkError error) {
+            return null;
+        }
+    }
+
     private String getServerVersion() {
         HttpURLConnection con = null;
         try {
-            URL url = new URL(Version());
+            String versionUrl = getVersionLink();
+            if (versionUrl == null || versionUrl.trim().isEmpty()) {
+                return null;
+            }
+            URL url = new URL(versionUrl);
             con = (HttpURLConnection) url.openConnection();
             con.setConnectTimeout(5000);
             con.connect();
